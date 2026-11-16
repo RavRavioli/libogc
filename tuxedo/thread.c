@@ -189,10 +189,10 @@ void KThreadYield(void)
 	KThread* self = KThreadGetSelf();
 	PPCIrqState st = PPCIrqLockByMsr();
 
-	KThread* t = KThreadFindRunnable(self->next);
-	if (!t || t->prio > self->prio) {
-		t = KThreadFindRunnable(s_firstThread);
-	}
+	KThreadDequeue(self);
+	KThreadEnqueue(self);
+
+	KThread* t = KThreadFindRunnable(s_firstThread);
 
 	if (t != self) {
 		KThreadSwitchTo(t, st);
