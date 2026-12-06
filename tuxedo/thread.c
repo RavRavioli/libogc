@@ -4,6 +4,7 @@
 #include <sys/iosupport.h>
 
 KThread* s_firstThread;
+KThread* s_preempted[KTHR_MIN_PRIO+1];
 KThread* __ppc_next_ctx;
 KThreadSwitchCb __ppc_thread_switch_cb;
 
@@ -136,7 +137,7 @@ void KThreadSuspend(KThread* t)
 
 	KThread* next = NULL;
 	if (t == self || t == __ppc_next_ctx) {
-		next = KThreadFindRunnable(s_firstThread);
+		next = KThreadFindNext();
 	}
 
 	if (t == self) {
@@ -156,13 +157,16 @@ void KThreadSetPrio(KThread* t, u16 prio)
 	PPCIrqState st = PPCIrqLockByMsr();
 
 	unsigned curprio = self->prio;
+	if (s_preempted[t->prio] == t) {
+		s_preempted[t->prio] = NULL;
+	}
 	t->baseprio = prio & KTHR_MIN_PRIO;
 	KThreadUpdateDynamicPrio(t);
 
 	KThread* next = NULL;
 	if (t == self) {
 		if (self->prio > curprio) {
-			next = KThreadFindRunnable(s_firstThread);
+			next = KThreadFindNext();
 		}
 	} else if (t->state == KTHR_STATE_RUNNING) {
 		next = t;
@@ -234,9 +238,12 @@ void KThreadExit(sptr rc)
 	self->finish.rc = rc;
 	KThrQueueUnblockAllByValue(&s_joinQueue, (uptr)self);
 
+	if (s_preempted[self->prio] == self) {
+		s_preempted[self->prio] = NULL;
+	}
 	KThread* next = __ppc_next_ctx;
 	if (!next) {
-		next = KThreadFindRunnable(s_firstThread);
+		next = KThreadFindNext();
 	}
 
 	__PPCContextJump(&next->ctx);
@@ -251,7 +258,7 @@ MK_NOINLINE uptr KThrQueueBlock(KThrQueue* q, uptr token)
 	self->wait.token = token;
 	KThrQueueInsert(q, self);
 
-	KThread* next = KThreadFindRunnable(s_firstThread);
+	KThread* next = KThreadFindNext();
 	KThreadSwitchTo(next, st);
 
 	return self->wait.token;

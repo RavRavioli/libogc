@@ -5,6 +5,7 @@
 #include <tuxedo/thread.h>
 
 extern KThread* s_firstThread;
+extern KThread* s_preempted[KTHR_MIN_PRIO+1];
 
 typedef enum KThrUnblockMode {
 	KTHR_UNBLOCK_ANY,
@@ -117,9 +118,26 @@ MK_INLINE bool KThrQueueTestUnblock(KThread* t, KThrUnblockMode mode, u32 ref)
 
 void KThreadSwitchTo(KThread* t, PPCIrqState st);
 
+MK_INLINE KThread* KThreadFindNext(void)
+{
+	KThread* t = KThreadFindRunnable(s_firstThread);
+	if (t->prio <= KTHR_MIN_PRIO) {
+		KThread* p = s_preempted[t->prio];
+		s_preempted[t->prio] = NULL;
+		if (p && p->state == KTHR_STATE_RUNNING && p->prio == t->prio) {
+			t = p;
+		}
+	}
+	return t;
+}
+
 MK_INLINE void KThreadReschedule(KThread* t, PPCIrqState st)
 {
-	if (t && t->prio < KThreadGetSelf()->prio) {
+	KThread* self = KThreadGetSelf();
+	if (t && t->prio < self->prio) {
+		if (self->prio <= KTHR_MIN_PRIO) {
+			s_preempted[self->prio] = self;
+		}
 		KThreadSwitchTo(t, st);
 	} else {
 		PPCIrqUnlockByMsr(st);

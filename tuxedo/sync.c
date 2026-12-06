@@ -125,7 +125,7 @@ void KMutexLock(KMutex* m)
 
 	// Select next thread to run if above code didn't
 	if (!next) {
-		next = KThreadFindRunnable(s_firstThread);
+		next = KThreadFindNext();
 	}
 
 	KThreadSwitchTo(next, st);
@@ -145,7 +145,7 @@ void KMutexUnlock(KMutex* m)
 
 	KThread* next = self;
 	if (old_prio < self->prio) {
-		next = KThreadFindRunnable(s_firstThread);
+		next = KThreadFindNext();
 	}
 
 	if (next != self) {
